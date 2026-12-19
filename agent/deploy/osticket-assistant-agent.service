@@ -1,0 +1,21 @@
+[Unit]
+Description=osTicket Assistant agent (LLM + MCP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=agent
+Group=agent
+WorkingDirectory=/opt/agent-gateway
+EnvironmentFile=-/etc/agent-gateway/agent.env
+EnvironmentFile=-/etc/agent-gateway/cursor.env
+EnvironmentFile=-/opt/agent-gateway/.env
+ExecStart=/usr/local/bin/node /opt/agent-gateway/dist/index.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

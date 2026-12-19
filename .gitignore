@@ -1,0 +1,71 @@
+# Local Cursor metadata (not published)
+.cursor/
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment variables
+.env
+.env.local
+
+# Claude Code
+.claude/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Cache
+.eslintcache
+*.tsbuildinfo
+
+# Claude Code project instructions
+CLAUDE.md
+
+# Local scratch / temp scripts
+_tmp_*
+
+# PHP plugin test artifacts
+extensions/api-endpoints/vendor/
+extensions/api-endpoints/.phpunit.cache/
+extensions/api-endpoints/.phpunit.result.cache
+extensions/api-endpoints/composer.phar
+
+# Add-on build outputs (`npm run pack` in extensions/firefox-addon/)
+extensions/firefox-addon/artifacts/
+extensions/firefox-addon/Anleitung.txt
+extensions/firefox-addon/release/Anleitung.txt
+extensions/artifacts/
+extensions/Anleitung.txt
+
+# Product zips and local packer output (`npm run pack:release` → releases/)
+/release/
+/releases/*.zip
+/archive/
+
+# Site-local secrets (never publish)
+agent/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+!agent/fixtures/dummy.sqlite
+agent/fixtures/*.prev
+agent/fixtures/*.older
+agent/fixtures/sessions/
+top-*.pdf

@@ -1,0 +1,21 @@
+{
+  "name": "osticket-assistant-extension",
+  "version": "1.3.9",
+  "private": true,
+  "description": "Firefox sidebar client for the remote osTicket assistant agent",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "pack": "node build.mjs && node pack.mjs && node pack-source.mjs",
+    "pack:source": "node pack-source.mjs",
+    "type-check": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "devDependencies": {
+    "@types/firefox-webext-browser": "^120.0.5",
+    "esbuild": "^0.25.9",
+    "typescript": "^5.7.2"
+  }
+}

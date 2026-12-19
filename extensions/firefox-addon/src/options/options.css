@@ -1,0 +1,74 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  padding: 24px;
+}
+
+main {
+  max-width: 520px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+input[type='url'],
+input[type='password'],
+input[type='text'],
+select {
+  padding: 8px;
+  font: inherit;
+}
+
+.role-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.role-row select {
+  flex: 1;
+}
+
+.role-row button {
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+button {
+  margin-top: 8px;
+  padding: 8px 12px;
+}
+
+.status {
+  min-height: 1.2em;
+  color: #1f7a4d;
+}
+
+.status.err {
+  color: #a12626;
+}
+
+.hint {
+  margin: -4px 0 12px;
+  font-size: 13px;
+  color: #5b6570;
+}
+
+.hint code {
+  font-size: 12px;
+}

@@ -1,0 +1,71 @@
+{
+  "manifest_version": 3,
+  "name": "osTicket Assistant",
+    "version": "1.3.9",
+  "description": "Sidebar chat with an internal osTicket agent",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "osticket-assistant@local",
+      "strict_min_version": "140.0",
+      "update_url": "https://raw.githubusercontent.com/TFS-Tools/osTicket-mcp/main/extensions/firefox-addon/release/osticket-assistent_updates.json",
+      "data_collection_permissions": {
+        "required": [
+          "authenticationInfo",
+          "personalCommunications",
+          "personallyIdentifyingInfo",
+          "websiteContent"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "osTicket Assistant",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "96": "icons/icon-96.png"
+    }
+  },
+  "sidebar_action": {
+    "default_title": "osTicket Assistant",
+    "default_panel": "sidebar.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "64": "icons/icon-64.png"
+    },
+    "open_at_install": false
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "commands": {
+    "_execute_sidebar_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y"
+      },
+      "description": "Toggle osTicket Assistant sidebar"
+    }
+  },
+  "permissions": ["storage", "tabs", "scripting", "downloads"],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ]
+}

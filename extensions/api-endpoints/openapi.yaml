@@ -1,0 +1,2115 @@
+openapi: 3.1.0
+info:
+  title: osTicket API Endpoints
+  version: 2.5.3
+  description: |
+    Extended REST API for osTicket, provided by the **API Endpoints Plugin**.
+
+    Extends the built-in osTicket API with:
+    - **Ticket CRUD** – Create, retrieve, update, delete tickets
+    - **Search** – Filter by status, department, query string with pagination
+    - **Bulk search / bulk read** – High-limit summary search and full-detail mass-read
+    - **Statistics** – Global counts plus filtered analysis (status, topic, priority, month)
+    - **Subticket Management** – Parent/child relationships (requires Subticket Manager Plugin)
+            - **Attachment Download** – Download ticket attachments as Base64-encoded content
+            - **Knowledge Base** – Create, retrieve, update, delete, and list FAQ articles and categories
+            - **API key permissions** – Introspect granted flags (`GET /key-permissions.php`, plugin v2.5.1)
+
+            ## Authentication
+
+    All endpoints require an **API Key** sent via the `X-API-Key` header.
+    Each key has granular permissions configured in the osTicket Admin Panel.
+
+    ## Response Formats
+
+    Most GET endpoints support `.json` and `.xml` via the URL extension.
+  contact:
+    name: Markus Michalski
+    url: https://github.com/TFS-Tools/osTicket-mcp/tree/main/extensions/api-endpoints
+  license:
+    name: GPL-2.0
+    url: https://opensource.org/licenses/GPL-2.0
+
+servers:
+  - url: /api
+    description: Relative to osTicket installation
+
+tags:
+  - name: Ticket Management
+    description: Create, retrieve, update, delete, and search tickets
+  - name: Bulk Operations
+    description: High-limit ticket search and full-detail mass-read
+  - name: Statistics
+    description: Ticket statistics and status lookups
+  - name: Subticket Management
+    description: |
+      Parent-child ticket relationships.
+      Requires **Subticket Manager Plugin** to be installed and active.
+  - name: Attachments
+    description: Download ticket attachment content
+  - name: Knowledge Base
+    description: |
+      Create, read, update, and delete FAQ articles from osTicket's Knowledge Base (`scp/kb.php`).
+      Categories can be listed to resolve `categoryId` when creating articles.
+  - name: API Key
+    description: Introspect permissions granted to the calling API key
+
+security:
+  - ApiKeyAuth: []
+
+paths:
+  # ===========================================================================
+  # Ticket Management
+  # ===========================================================================
+
+  /tickets.json:
+    post:
+      operationId: createTicket
+      summary: Create a new ticket
+      description: |
+        Create a new ticket with optional extended parameters including Markdown
+        formatting, department routing, subticket linking, and file attachments.
+
+        The response is the **ticket number as plain text** (not JSON).
+      tags:
+        - Ticket Management
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTicketRequest'
+      responses:
+        '201':
+          description: Ticket created successfully
+          content:
+            text/plain:
+              schema:
+                type: string
+                examples:
+                  - '781258'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /tickets-get.php/{number}.{format}:
+    get:
+      operationId: getTicket
+      summary: Retrieve a single ticket
+      description: |
+        Get full ticket details including all thread entries (messages, responses, notes).
+
+        Lookup logic: tries `lookupByNumber()` first, then falls back to `lookup()` (by ID).
+      tags:
+        - Ticket Management
+      parameters:
+        - $ref: '#/components/parameters/ticketNumber'
+        - $ref: '#/components/parameters/responseFormat'
+      responses:
+        '200':
+          description: Ticket details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /tickets-update.php/{number}.{format}:
+    patch:
+      operationId: updateTicket
+      summary: Update a ticket
+      description: |
+        Update ticket properties such as status, department, priority, SLA, staff
+        assignment, due date, and add internal notes with attachments.
+
+        Also accepts `PUT` method.
+
+        The response is the **ticket number as plain text** (not JSON).
+      tags:
+        - Ticket Management
+      parameters:
+        - $ref: '#/components/parameters/ticketNumber'
+        - $ref: '#/components/parameters/responseFormat'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTicketRequest'
+      responses:
+        '200':
+          description: Ticket updated successfully
+          content:
+            text/plain:
+              schema:
+                type: string
+                examples:
+                  - '781258'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /tickets-search.php:
+    get:
+      operationId: searchTickets
+      summary: Search tickets
+      description: |
+        Search tickets by query string, status, department, and other filters.
+        Supports pagination and sorting.
+
+        Returns a **direct JSON array** (not wrapped in an object).
+
+        Search results do **not** include thread entries (performance optimization).
+      tags:
+        - Ticket Management
+      parameters:
+        - name: query
+          in: query
+          description: Search in ticket subject (case-insensitive)
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Filter by status name or ID
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+            examples:
+              - 'Open'
+              - 1
+        - name: department
+          in: query
+          description: |
+            Filter by department name, ID, or path.
+            Path format: `Parent / Child` for nested departments.
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+            examples:
+              - 'Support'
+              - 'Dev / osTicket'
+              - 5
+        - name: limit
+          in: query
+          description: Maximum results per page (default 20, max 100)
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          description: Pagination offset
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: sort
+          in: query
+          description: Sort field
+          schema:
+            type: string
+            enum:
+              - created
+              - updated
+              - number
+            default: created
+      responses:
+        '200':
+          description: Array of matching tickets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TicketSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /tickets-search-bulk.php:
+    get:
+      operationId: searchTicketsBulk
+      summary: Mass-search ticket summaries
+      description: |
+        Same filters as `/tickets-search.php`, with a higher page size (default 100, max 500)
+        and an explicit pagination envelope. Results are **summaries** (no thread).
+
+        Requires `can_bulk_search` (falls back to `can_search_tickets` / `can_read_tickets`).
+      tags:
+        - Bulk Operations
+      parameters:
+        - name: query
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+        - name: department
+          in: query
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+        - name: topic
+          in: query
+          description: Help topic name or ID (alias `topicId`)
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+        - name: staffId
+          in: query
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+        - name: createdFrom
+          in: query
+          schema:
+            type: string
+            description: YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS
+        - name: createdTo
+          in: query
+          schema:
+            type: string
+        - name: updatedFrom
+          in: query
+          schema:
+            type: string
+        - name: updatedTo
+          in: query
+          schema:
+            type: string
+        - name: numbers
+          in: query
+          description: Restrict to these ticket numbers (comma-separated on GET, array on POST)
+          schema:
+            oneOf:
+              - type: string
+              - type: array
+                items:
+                  type: string
+        - name: limit
+          in: query
+          description: Maximum results per page (default 100, max 500)
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 500
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [created, updated, number]
+            default: created
+      responses:
+        '200':
+          description: Paginated ticket summaries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkSearchResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: searchTicketsBulkPost
+      summary: Mass-search ticket summaries (JSON body)
+      tags:
+        - Bulk Operations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkSearchRequest'
+      responses:
+        '200':
+          description: Paginated ticket summaries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkSearchResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /tickets-bulk-get.php:
+    post:
+      operationId: getTicketsBulk
+      summary: Mass-read full ticket details
+      description: |
+        Return the **same payload as GET `/tickets-get.php/{number}.json`** for each requested
+        ticket (thread, attachments/`file_id`, user, assignee, SLA, due date, children).
+
+        Maximum **50** identifiers per request. Missing tickets are listed in `missing`
+        rather than failing the whole batch.
+
+        Requires `can_bulk_read` (falls back to `can_read_tickets`).
+      tags:
+        - Bulk Operations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkGetRequest'
+      responses:
+        '200':
+          description: Full ticket details for the found identifiers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkGetResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /tickets-delete.php/{number}.{format}:
+    delete:
+      operationId: deleteTicket
+      summary: Delete a ticket permanently
+      description: |
+        Permanently delete a ticket and all associated data (thread entries, attachments).
+
+        **This action is irreversible!**
+
+        The `can_delete_tickets` permission is **disabled by default** on all API keys.
+
+        The response is the **deleted ticket number as plain text** (not JSON).
+      tags:
+        - Ticket Management
+      parameters:
+        - $ref: '#/components/parameters/ticketNumber'
+        - $ref: '#/components/parameters/responseFormat'
+      responses:
+        '200':
+          description: Ticket deleted successfully
+          content:
+            text/plain:
+              schema:
+                type: string
+                examples:
+                  - '781258'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ===========================================================================
+  # Statistics
+  # ===========================================================================
+
+  /tickets-stats.php:
+    get:
+      operationId: getTicketStats
+      summary: Get ticket statistics
+      description: |
+        Retrieve comprehensive ticket statistics including global counts,
+        department breakdown, and staff performance metrics.
+      tags:
+        - Statistics
+      responses:
+        '200':
+          description: Ticket statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketStats'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /tickets-stats-analyze.php:
+    get:
+      operationId: analyzeTicketStats
+      summary: Analyze filtered ticket statistics
+      description: |
+        Same totals as `/tickets-stats.php` plus extra groupings (`by_status`, `by_topic`,
+        `by_priority`, `by_month`) over the **filtered** ticket set. No pagination — the
+        matching set is aggregated in full.
+
+        Requires `can_analyze_stats` (falls back to `can_read_stats` / `can_read_tickets`).
+      tags:
+        - Statistics
+      parameters:
+        - name: query
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+        - name: department
+          in: query
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+        - name: topic
+          in: query
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+        - name: staffId
+          in: query
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+        - name: createdFrom
+          in: query
+          schema:
+            type: string
+        - name: createdTo
+          in: query
+          schema:
+            type: string
+        - name: updatedFrom
+          in: query
+          schema:
+            type: string
+        - name: updatedTo
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Filtered ticket statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyzeTicketStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: analyzeTicketStatsPost
+      summary: Analyze filtered ticket statistics (JSON body)
+      tags:
+        - Statistics
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalyzeTicketStatsRequest'
+      responses:
+        '200':
+          description: Filtered ticket statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyzeTicketStats'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /tickets-statuses.php:
+    get:
+      operationId: listStatuses
+      summary: List all ticket statuses
+      description: |
+        Retrieve all available ticket statuses with their IDs, names, and states.
+        Useful for dynamically looking up status IDs by name.
+      tags:
+        - Statistics
+      responses:
+        '200':
+          description: Array of ticket statuses
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TicketStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # ===========================================================================
+  # Subticket Management
+  # ===========================================================================
+
+  /tickets-subtickets-parent.php/{number}.{format}:
+    get:
+      operationId: getParentTicket
+      summary: Get parent ticket
+      description: |
+        Retrieve the parent ticket of a child ticket (subticket).
+        Returns `{"parent": null}` if the ticket has no parent.
+      tags:
+        - Subticket Management
+      parameters:
+        - name: number
+          in: path
+          required: true
+          description: Child ticket number
+          schema:
+            type: string
+        - $ref: '#/components/parameters/responseFormat'
+      responses:
+        '200':
+          description: Parent ticket or null
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - parent
+                properties:
+                  parent:
+                    oneOf:
+                      - $ref: '#/components/schemas/SubticketInfo'
+                      - type: 'null'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /tickets-subtickets-list.php/{number}.{format}:
+    get:
+      operationId: getChildTickets
+      summary: Get child tickets
+      description: |
+        Retrieve all child tickets (subtickets) of a parent ticket.
+        Returns `{"children": []}` if no subtickets exist.
+        Only returns direct children (no grandchildren).
+      tags:
+        - Subticket Management
+      parameters:
+        - name: number
+          in: path
+          required: true
+          description: Parent ticket number
+          schema:
+            type: string
+        - $ref: '#/components/parameters/responseFormat'
+      responses:
+        '200':
+          description: Array of child tickets
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - children
+                properties:
+                  children:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SubticketInfo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /tickets-subtickets-create.php/{parentNumber}.{format}:
+    post:
+      operationId: createSubticketLink
+      summary: Create subticket link
+      description: |
+        Create a parent-child relationship between two existing tickets.
+
+        Validations:
+        1. Parent and child are not the same ticket
+        2. Parent ticket exists
+        3. Child ticket exists
+        4. API key has department access to both tickets
+        5. Child does not already have a parent
+
+        Uses HTTP 422 (not 409) for duplicate relationships because osTicket's
+        `Http::response()` does not support 409.
+      tags:
+        - Subticket Management
+      parameters:
+        - name: parentNumber
+          in: path
+          required: true
+          description: Parent ticket number
+          schema:
+            type: string
+        - $ref: '#/components/parameters/responseFormat'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - childId
+              properties:
+                childId:
+                  type: string
+                  description: Child ticket number
+                  examples:
+                    - '781259'
+      responses:
+        '200':
+          description: Subticket link created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  message:
+                    type: string
+                  parent:
+                    $ref: '#/components/schemas/SubticketInfo'
+                  child:
+                    $ref: '#/components/schemas/SubticketInfo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: Child already has a parent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  /tickets-subtickets-unlink.php/{number}.{format}:
+    delete:
+      operationId: unlinkSubticket
+      summary: Unlink subticket
+      description: |
+        Remove the parent-child relationship of a child ticket, making it
+        a standalone ticket again.
+
+        This is safe and reversible — tickets can be re-linked using the create endpoint.
+      tags:
+        - Subticket Management
+      parameters:
+        - name: number
+          in: path
+          required: true
+          description: Child ticket number to unlink
+          schema:
+            type: string
+        - $ref: '#/components/parameters/responseFormat'
+      responses:
+        '200':
+          description: Subticket unlinked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  message:
+                    type: string
+                  child:
+                    $ref: '#/components/schemas/SubticketInfo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+  # ===========================================================================
+  # Attachments
+  # ===========================================================================
+
+  /tickets-attachment-download.php/{file_id}.{format}:
+    get:
+      operationId: downloadAttachment
+      summary: Download a ticket attachment
+      description: |
+        Download a ticket attachment by file ID. Returns file metadata and
+        Base64-encoded file content.
+
+        **Security:** The endpoint verifies that the file ID belongs to a ticket
+        attachment (via `ost_ticket_attachment` table) before serving content.
+        Arbitrary `ost_file` access is not possible.
+
+        **File size:** Suitable for files up to ~10 MB. For very large files,
+        consider downloading directly from the osTicket web interface.
+
+        **Finding file IDs:** Use the [GET Retrieve Ticket](#getTicket) endpoint —
+        thread entries with attachments include an `attachments` array containing
+        `file_id` for each attached file.
+      tags:
+        - Attachments
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          description: File ID from the `attachments` array in a thread entry
+          schema:
+            type: integer
+            minimum: 1
+          examples:
+            byId:
+              value: 29
+              summary: File ID from thread entry attachment metadata
+        - $ref: '#/components/parameters/responseFormat'
+      responses:
+        '200':
+          description: Attachment content with metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentDownloadResponse'
+        '400':
+          description: Invalid file ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: File not linked to a ticket attachment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: File not found in ost_file table
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Failed to read file content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ===========================================================================
+  # Knowledge Base
+  # ===========================================================================
+
+  /kb-articles.php:
+    get:
+      operationId: listKbArticles
+      summary: List knowledge base articles
+      description: |
+        List or search FAQ articles. Answers are omitted by default (a `teaser` is
+        included). Use `include_answer=true` to include full HTML answers.
+
+        Returns a **direct JSON array**.
+      tags:
+        - Knowledge Base
+      parameters:
+        - name: query
+          in: query
+          description: Search in question and answer (case-insensitive)
+          schema:
+            type: string
+        - name: categoryId
+          in: query
+          description: Filter by category ID. Alias `category_id`. Name also accepted via `category`.
+          schema:
+            oneOf:
+              - type: integer
+              - type: string
+        - name: category
+          in: query
+          description: Filter by category name (case-insensitive) or ID
+          schema:
+            oneOf:
+              - type: integer
+              - type: string
+            examples:
+              - 'Outlook'
+        - name: listingType
+          in: query
+          description: Filter by listing type (`internal`, `public`, `featured` or `0`, `1`, `2`)
+          schema:
+            oneOf:
+              - type: string
+                enum: [internal, public, featured]
+              - type: integer
+                enum: [0, 1, 2]
+        - name: include_answer
+          in: query
+          description: Include full HTML answer in list results
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          description: Maximum results per page (default 20, max 100)
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          description: Pagination offset
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: sort
+          in: query
+          description: Sort field
+          schema:
+            type: string
+            enum:
+              - question
+              - created
+              - updated
+            default: question
+      responses:
+        '200':
+          description: Array of articles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KbArticleSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /kb-articles-get.php/{id}.{format}:
+    get:
+      operationId: getKbArticle
+      summary: Retrieve a knowledge base article
+      description: Get a single FAQ article including full HTML answer, notes, help topics, and attachment metadata.
+      tags:
+        - Knowledge Base
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: FAQ article ID (`ost_faq.faq_id`)
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/responseFormat'
+      responses:
+        '200':
+          description: Article details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KbArticle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /kb-articles-create.php:
+    post:
+      operationId: createKbArticle
+      summary: Create a knowledge base article
+      description: |
+        Create a FAQ article in the Knowledge Base. Uses the same validation as the
+        staff UI (`scp/faq.php`): unique question, required category, required answer.
+
+        `listingType` maps to `ost_faq.ispublished`: `internal` (0), `public` (1), `featured` (2).
+        Defaults to `public`.
+      tags:
+        - Knowledge Base
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateKbArticleRequest'
+      responses:
+        '200':
+          description: Created article
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KbArticle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /kb-articles-update.php/{id}.{format}:
+    patch:
+      operationId: updateKbArticle
+      summary: Update a knowledge base article
+      description: |
+        Update an existing FAQ article. Omitted fields keep their current values.
+        Also accepts `PUT`.
+      tags:
+        - Knowledge Base
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: FAQ article ID (`ost_faq.faq_id`)
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/responseFormat'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateKbArticleRequest'
+      responses:
+        '200':
+          description: Updated article
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KbArticle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: updateKbArticlePut
+      summary: Update a knowledge base article
+      tags:
+        - Knowledge Base
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/responseFormat'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateKbArticleRequest'
+      responses:
+        '200':
+          description: Updated article
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KbArticle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /kb-articles-delete.php/{id}.{format}:
+    delete:
+      operationId: deleteKbArticle
+      summary: Delete a knowledge base article
+      description: Permanently remove a FAQ article. Requires `can_delete_kb`.
+      tags:
+        - Knowledge Base
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: FAQ article ID (`ost_faq.faq_id`)
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/responseFormat'
+      responses:
+        '200':
+          description: Article deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+                  id:
+                    type: integer
+                  question:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /kb-categories.php:
+    get:
+      operationId: listKbCategories
+      summary: List knowledge base categories
+      description: |
+        List FAQ categories. Available to API keys with `can_read_kb`,
+        `can_create_kb`, `can_update_kb`, or `can_delete_kb`.
+      tags:
+        - Knowledge Base
+      responses:
+        '200':
+          description: Array of categories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KbCategory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ===========================================================================
+  # API Key
+  # ===========================================================================
+
+  /key-permissions.php:
+    get:
+      operationId: getKeyPermissions
+      summary: Get permissions for the calling API key
+      description: |
+        Returns the permission flags granted to the API key in the `X-API-Key` header.
+        The MCP server uses this to advertise only tools the key may call.
+
+        Requires plugin **v2.5.1**. Any valid API key may call this endpoint.
+      tags:
+        - API Key
+      responses:
+        '200':
+          description: Granted permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyPermissions'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+# =============================================================================
+# Components
+# =============================================================================
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: osTicket API key with appropriate permissions
+
+  parameters:
+    ticketNumber:
+      name: number
+      in: path
+      required: true
+      description: Ticket number or internal ticket ID
+      schema:
+        type: string
+      examples:
+        byNumber:
+          value: '781258'
+          summary: By ticket number
+        byId:
+          value: '123'
+          summary: By internal ID
+
+    responseFormat:
+      name: format
+      in: path
+      required: true
+      description: Response format
+      schema:
+        type: string
+        enum:
+          - json
+          - xml
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    Unauthorized:
+      description: Missing or invalid API key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    Forbidden:
+      description: API key lacks required permission
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    NotImplemented:
+      description: Feature/Plugin not available (e.g., Subticket Manager Plugin not installed)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    KeyPermissions:
+      type: object
+      required:
+        - permissions
+        - can_delete_tickets
+        - can_delete_kb
+      properties:
+        permissions:
+          type: array
+          items:
+            type: string
+            enum:
+              - can_create_tickets
+              - can_update_tickets
+              - can_read_tickets
+              - can_search_tickets
+              - can_delete_tickets
+              - can_read_stats
+              - can_manage_subtickets
+              - can_read_kb
+              - can_create_kb
+              - can_update_kb
+              - can_delete_kb
+              - can_analyze_stats
+              - can_bulk_search
+              - can_bulk_read
+          description: Permission column names granted to this key
+        can_delete_tickets:
+          type: boolean
+        can_delete_kb:
+          type: boolean
+      example:
+        permissions:
+          - can_read_tickets
+          - can_search_tickets
+          - can_update_tickets
+        can_delete_tickets: false
+        can_delete_kb: false
+
+    # =========================================================================
+    # Error
+    # =========================================================================
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: boolean
+          const: true
+        message:
+          type: string
+          description: Human-readable error description
+
+    # =========================================================================
+    # Ticket Create / Update
+    # =========================================================================
+
+    CreateTicketRequest:
+      type: object
+      required:
+        - name
+        - email
+        - subject
+        - message
+      properties:
+        name:
+          type: string
+          description: User's full name
+          examples:
+            - 'John Doe'
+        email:
+          type: string
+          format: email
+          description: User's email address
+        subject:
+          type: string
+          description: Ticket subject
+        message:
+          type: string
+          description: Ticket message body
+        phone:
+          type: string
+          description: User's phone number
+        ip:
+          type: string
+          description: Client IP address
+        source:
+          type: string
+          description: Ticket source
+          examples:
+            - 'API'
+            - 'Web'
+            - 'Email'
+        format:
+          type: string
+          enum:
+            - text
+            - html
+            - markdown
+          default: text
+          description: |
+            Message format. `markdown` requires the Markdown Support Plugin
+            to be installed (otherwise returns 501).
+        departmentId:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Department name (case-insensitive) or ID
+        parentTicketId:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Parent ticket number or ID (creates as subticket)
+        topicId:
+          type: integer
+          description: Help Topic ID
+        priority:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Priority name or ID
+        duedate:
+          type: string
+          format: date
+          description: Due date (ISO 8601)
+        autorespond:
+          type: boolean
+          default: true
+          description: Send auto-response email to user
+        attachments:
+          type: array
+          description: |
+            File attachments as Base64 data-URI objects.
+            Max 5 files, 10 MB each.
+          maxItems: 5
+          items:
+            type: object
+            description: Object with filename as key and data-URI as value
+            additionalProperties:
+              type: string
+          examples:
+            - - screenshot.png: 'data:image/png;base64,iVBORw0KGgo...'
+
+    UpdateTicketRequest:
+      type: object
+      properties:
+        statusId:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Status name (case-insensitive) or ID
+          examples:
+            - 'Resolved'
+            - 3
+        departmentId:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Department name (case-insensitive) or ID
+        topicId:
+          type: integer
+          description: Help Topic ID
+        slaId:
+          oneOf:
+            - type: string
+            - type: integer
+          description: SLA Plan name (case-insensitive) or ID
+        staffId:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Staff username or ID
+        priority:
+          oneOf:
+            - type: string
+            - type: integer
+          description: Priority name or ID
+        dueDate:
+          type:
+            - string
+            - 'null'
+          format: date
+          description: Due date (ISO 8601). Set to `null` to clear.
+        parentTicketNumber:
+          type: string
+          description: Parent ticket number (makes this a subticket)
+        note:
+          type: string
+          description: Internal note (visible to staff only)
+        noteTitle:
+          type: string
+          default: API Update
+          description: Title for the internal note
+        noteFormat:
+          type: string
+          enum:
+            - markdown
+            - html
+            - text
+          default: markdown
+          description: Format for the note
+        attachments:
+          type: array
+          description: |
+            File attachments for the note (requires `note` field).
+            Max 5 files, 10 MB each.
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties:
+              type: string
+
+    # =========================================================================
+    # Ticket Response Objects
+    # =========================================================================
+
+    TicketDetail:
+      type: object
+      description: Full ticket details including thread entries
+      properties:
+        id:
+          type: integer
+          description: Internal database ID
+        number:
+          type: string
+          description: Public ticket number
+        subject:
+          type: string
+        statusId:
+          type: integer
+        status:
+          type: string
+        priorityId:
+          type: integer
+        priority:
+          type: string
+        departmentId:
+          type: integer
+        department:
+          type:
+            - string
+            - 'null'
+        topicId:
+          type: integer
+        topic:
+          type:
+            - string
+            - 'null'
+        userId:
+          type: integer
+        user:
+          type: object
+          properties:
+            name:
+              type: string
+            email:
+              type: string
+              format: email
+        staffId:
+          type:
+            - integer
+            - 'null'
+        staff:
+          type:
+            - string
+            - 'null'
+        teamId:
+          type:
+            - integer
+            - 'null'
+        team:
+          type:
+            - string
+            - 'null'
+        slaId:
+          type:
+            - integer
+            - 'null'
+        sla:
+          type:
+            - string
+            - 'null'
+        created:
+          type: string
+          description: Creation timestamp
+        updated:
+          type:
+            - string
+            - 'null'
+          description: Last update timestamp
+        duedate:
+          type:
+            - string
+            - 'null'
+          description: Due date
+        closed:
+          type:
+            - string
+            - 'null'
+          description: Close date (null if not closed)
+        isOverdue:
+          type: boolean
+        isAnswered:
+          type: boolean
+        source:
+          type: string
+        ip:
+          type:
+            - string
+            - 'null'
+        children:
+          type: array
+          description: Internal database IDs of child tickets (not ticket numbers)
+          items:
+            type: integer
+        thread:
+          type: array
+          items:
+            $ref: '#/components/schemas/ThreadEntry'
+
+    ThreadEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum:
+            - message
+            - response
+            - note
+          description: |
+            `message` = user message,
+            `response` = staff response,
+            `note` = internal note (staff only)
+        poster:
+          type: string
+        timestamp:
+          type: string
+        body:
+          type: string
+        staffId:
+          type: integer
+          description: Present on staff responses and notes
+        staff:
+          type: string
+          description: Staff name (present on staff responses and notes)
+        userId:
+          type: integer
+          description: Present on user messages
+        attachments:
+          type: array
+          description: |
+            Attachment metadata (only present when thread entry has attachments).
+            Use `file_id` to download content via the attachment download endpoint.
+          items:
+            $ref: '#/components/schemas/AttachmentMetadata'
+        attachment_count:
+          type: integer
+          description: Number of attachments (only present when thread entry has attachments)
+
+    TicketSummary:
+      type: object
+      description: Ticket summary (without thread entries)
+      properties:
+        id:
+          type: integer
+        number:
+          type: string
+        subject:
+          type: string
+        statusId:
+          type: integer
+        status:
+          type: string
+        priorityId:
+          type: integer
+        priority:
+          type: string
+        departmentId:
+          type: integer
+        department:
+          type:
+            - string
+            - 'null'
+        topicId:
+          type: integer
+        topic:
+          type:
+            - string
+            - 'null'
+        created:
+          type: string
+        updated:
+          type:
+            - string
+            - 'null'
+        dueDate:
+          type:
+            - string
+            - 'null'
+        staffId:
+          type:
+            - integer
+            - 'null'
+        staff:
+          type:
+            - string
+            - 'null'
+        teamId:
+          type:
+            - integer
+            - 'null'
+        team:
+          type:
+            - string
+            - 'null'
+        slaId:
+          type:
+            - integer
+            - 'null'
+        sla:
+          type:
+            - string
+            - 'null'
+        isOverdue:
+          type: boolean
+        isAnswered:
+          type: boolean
+
+    # =========================================================================
+    # Statistics
+    # =========================================================================
+
+    TicketStats:
+      type: object
+      properties:
+        total:
+          type: integer
+        open:
+          type: integer
+        closed:
+          type: integer
+        overdue:
+          type: integer
+        by_department:
+          type: object
+          description: Object keyed by department name (sorted alphabetically)
+          additionalProperties:
+            $ref: '#/components/schemas/DepartmentStats'
+        by_staff:
+          type: array
+          description: Array sorted alphabetically by staff name
+          items:
+            $ref: '#/components/schemas/StaffStats'
+
+    AnalyzeTicketStats:
+      allOf:
+        - $ref: '#/components/schemas/TicketStats'
+        - type: object
+          properties:
+            by_status:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/DepartmentStats'
+            by_topic:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/DepartmentStats'
+            by_priority:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/DepartmentStats'
+            by_month:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/DepartmentStats'
+            filters_applied:
+              type: object
+              additionalProperties: true
+
+    AnalyzeTicketStatsRequest:
+      type: object
+      properties:
+        query:
+          type: string
+        status:
+          oneOf:
+            - type: string
+            - type: integer
+        department:
+          oneOf:
+            - type: string
+            - type: integer
+        topic:
+          oneOf:
+            - type: string
+            - type: integer
+        staffId:
+          oneOf:
+            - type: string
+            - type: integer
+        createdFrom:
+          type: string
+        createdTo:
+          type: string
+        updatedFrom:
+          type: string
+        updatedTo:
+          type: string
+
+    BulkSearchRequest:
+      type: object
+      properties:
+        query:
+          type: string
+        status:
+          oneOf:
+            - type: string
+            - type: integer
+        department:
+          oneOf:
+            - type: string
+            - type: integer
+        topic:
+          oneOf:
+            - type: string
+            - type: integer
+        staffId:
+          oneOf:
+            - type: string
+            - type: integer
+        createdFrom:
+          type: string
+        createdTo:
+          type: string
+        updatedFrom:
+          type: string
+        updatedTo:
+          type: string
+        numbers:
+          type: array
+          items:
+            type: string
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 500
+        offset:
+          type: integer
+          minimum: 0
+        sort:
+          type: string
+          enum: [created, updated, number]
+
+    BulkSearchResponse:
+      type: object
+      required: [tickets, count, limit, offset, has_more]
+      properties:
+        tickets:
+          type: array
+          items:
+            $ref: '#/components/schemas/TicketSummary'
+        count:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        has_more:
+          type: boolean
+        next_offset:
+          type: integer
+
+    BulkGetRequest:
+      type: object
+      required: [numbers]
+      properties:
+        numbers:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+          description: Ticket numbers or internal IDs (max 50)
+        ids:
+          type: array
+          maxItems: 50
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+
+    BulkGetResponse:
+      type: object
+      properties:
+        tickets:
+          type: array
+          items:
+            $ref: '#/components/schemas/TicketDetail'
+        missing:
+          type: array
+          items:
+            type: string
+        count:
+          type: integer
+        requested:
+          type: integer
+
+    DepartmentStats:
+      type: object
+      properties:
+        total:
+          type: integer
+        open:
+          type: integer
+        closed:
+          type: integer
+        overdue:
+          type: integer
+
+    StaffStats:
+      type: object
+      properties:
+        staff_id:
+          type: integer
+        staff_name:
+          type: string
+        total:
+          type: integer
+        departments:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              open:
+                type: integer
+              closed:
+                type: integer
+              overdue:
+                type: integer
+
+    TicketStatus:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          examples:
+            - 'Open'
+            - 'Closed'
+        state:
+          type: string
+          enum:
+            - open
+            - closed
+
+    # =========================================================================
+    # Attachments
+    # =========================================================================
+
+    AttachmentMetadata:
+      type: object
+      description: Attachment metadata returned in thread entries
+      properties:
+        id:
+          type: integer
+          description: Attachment ID (internal)
+        file_id:
+          type: integer
+          description: File ID — use this with the attachment download endpoint
+        filename:
+          type: string
+          description: Original filename
+          examples:
+            - 'screenshot.png'
+            - 'report.pdf'
+        size:
+          type: integer
+          description: File size in bytes
+        mime_type:
+          type: string
+          description: MIME type
+          examples:
+            - 'image/png'
+            - 'application/pdf'
+        inline:
+          type: boolean
+          description: Whether the attachment is inline (embedded in message body)
+
+    AttachmentDownloadResponse:
+      type: object
+      description: Attachment download response with Base64-encoded content
+      required:
+        - file_id
+        - filename
+        - mime_type
+        - size
+        - content
+      properties:
+        file_id:
+          type: integer
+          description: File ID
+        filename:
+          type: string
+          description: Original filename
+        mime_type:
+          type: string
+          description: MIME type
+        size:
+          type: integer
+          description: File size in bytes
+        content:
+          type: string
+          format: byte
+          description: Base64-encoded file content
+
+    # =========================================================================
+    # Subticket
+    # =========================================================================
+
+    SubticketInfo:
+      type: object
+      description: Compact ticket info used in subticket responses
+      properties:
+        ticket_id:
+          type: integer
+        number:
+          type: string
+        subject:
+          type: string
+        status:
+          type: string
+
+    # =========================================================================
+    # Knowledge Base
+    # =========================================================================
+
+    KbArticleSummary:
+      type: object
+      description: Article list item (answer omitted unless include_answer=true)
+      properties:
+        id:
+          type: integer
+        question:
+          type: string
+        teaser:
+          type: string
+        categoryId:
+          type: integer
+        category:
+          type: string
+        categoryPath:
+          type: string
+        listingTypeId:
+          type: integer
+          enum: [0, 1, 2]
+        listingType:
+          type: string
+          enum: [internal, public, featured]
+        isPublished:
+          type: boolean
+          description: True when the article is not internal and its category is public
+        helpTopicIds:
+          type: array
+          items:
+            type: integer
+        helpTopics:
+          type: array
+          items:
+            type: string
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+
+    KbArticle:
+      allOf:
+        - $ref: '#/components/schemas/KbArticleSummary'
+        - type: object
+          properties:
+            answer:
+              type: string
+              description: HTML article body
+            notes:
+              type: string
+              description: Internal staff notes
+            attachments:
+              type: array
+              items:
+                $ref: '#/components/schemas/AttachmentMetadata'
+            attachmentCount:
+              type: integer
+
+    CreateKbArticleRequest:
+      type: object
+      required:
+        - question
+        - answer
+      properties:
+        question:
+          type: string
+          description: Unique article title (max 255 characters)
+        answer:
+          type: string
+          description: HTML article body. Inline `data:image/...;base64,...` URIs are converted to osTicket `cid:` attachments.
+        categoryId:
+          oneOf:
+            - type: integer
+            - type: string
+          description: Category ID or name. Aliases `category_id` and `category`.
+        category:
+          type: string
+          description: Category name (case-insensitive) or ID
+        listingType:
+          oneOf:
+            - type: string
+              enum: [internal, public, featured]
+            - type: integer
+              enum: [0, 1, 2]
+          description: Maps to `ost_faq.ispublished`. Default `public`.
+        notes:
+          type: string
+        topics:
+          type: array
+          description: Help topic IDs (`ost_faq_topic`). Alias `helpTopicIds`.
+          items:
+            type: integer
+
+    UpdateKbArticleRequest:
+      type: object
+      description: All fields optional. Omitted values are left unchanged.
+      properties:
+        question:
+          type: string
+        answer:
+          type: string
+        categoryId:
+          oneOf:
+            - type: integer
+            - type: string
+        category:
+          type: string
+        listingType:
+          oneOf:
+            - type: string
+              enum: [internal, public, featured]
+            - type: integer
+              enum: [0, 1, 2]
+        notes:
+          type: string
+        topics:
+          type: array
+          items:
+            type: integer
+
+    KbCategory:
+      type: object
+      properties:
+        id:
+          type: integer
+        parentId:
+          type:
+            - integer
+            - 'null'
+        name:
+          type: string
+        fullName:
+          type: string
+        description:
+          type: string
+        visibilityId:
+          type: integer
+          enum: [0, 1, 2]
+        visibility:
+          type: string
+          enum: [private, public, featured]
+        isPublic:
+          type: boolean
+        faqCount:
+          type: integer
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time

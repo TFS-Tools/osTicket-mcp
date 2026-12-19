@@ -1,0 +1,45 @@
+# Reverse proxy in front of the agent (TLS + WebSocket).
+# Point server_name at the hostname staff enter in the Firefox add-on.
+#
+#   apt install nginx
+#   cp nginx-agent.conf.example /etc/nginx/sites-available/osticket-assistant
+#   ln -s /etc/nginx/sites-available/osticket-assistant /etc/nginx/sites-enabled/
+#
+# Terminate TLS with your own certificates (internal CA or Let's Encrypt).
+
+upstream osticket_assistant_agent {
+    server 127.0.0.1:8788;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name agent.example.internal;
+
+    # ssl_certificate     /etc/ssl/certs/agent.example.internal.crt;
+    # ssl_certificate_key /etc/ssl/private/agent.example.internal.key;
+
+    location /v1/ {
+        proxy_pass http://osticket_assistant_agent;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # HTML admin portal (Basic Auth is enforced by the Node process).
+    # Optionally restrict to support networks:
+    #   allow 192.0.2.0/24;
+    #   deny all;
+    location /admin {
+        proxy_pass http://osticket_assistant_agent;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+}

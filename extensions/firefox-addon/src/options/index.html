@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>osTicket Assistant – Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <h1 data-i18n="options.heading">osTicket Assistant</h1>
+      <p data-i18n="options.intro">The add-on is a thin client. LLM and osTicket API keys stay on the agent server.</p>
+      <form id="form">
+        <label>
+          <span data-i18n="lang.label">Language</span>
+          <select id="uiLang"></select>
+        </label>
+        <p class="hint" data-i18n="options.langHint">Saved in this browser. Default is English.</p>
+        <label>
+          <span data-i18n="options.agentUrl">Agent base URL</span>
+          <input id="agentBaseUrl" type="url" required placeholder="https://agent.example.internal:8788" />
+        </label>
+        <p class="hint" data-i18n-html="options.agentUrlHint">Only the origin, without <code>/v1</code>. Example: <code>https://agent.example.internal:8788</code></p>
+        <label>
+          <span data-i18n="options.token">Agent token</span>
+          <input id="agentToken" type="password" autocomplete="off" />
+        </label>
+        <p class="hint" data-i18n-html="options.tokenHint">Token from the agent admin under <strong>API keys</strong>. The key decides which roles appear in the list.</p>
+        <label>
+          <span data-i18n="options.role">Role</span>
+          <span class="role-row">
+            <select id="roleSlug" required disabled>
+              <option value="">Enter URL and token first</option>
+            </select>
+            <button type="button" id="loadRoles" data-i18n="options.loadRoles">Refresh</button>
+          </span>
+        </label>
+        <p class="hint" data-i18n="options.roleHint">After URL and token, the add-on asks the agent which roles this API key may use. Only allowed roles appear, no API paths.</p>
+        <label>
+          <span data-i18n="options.osTicketOrigin">osTicket staff origin</span>
+          <input id="osTicketOrigin" type="url" placeholder="https://helpdesk.example.com" />
+        </label>
+        <label>
+          <span data-i18n="options.pathPrefix">Staff path prefix</span>
+          <input id="osTicketPathPrefix" type="text" placeholder="/scp" />
+        </label>
+        <label class="check">
+          <input id="autoApply" type="checkbox" />
+          <span data-i18n="options.autoApply">Apply form and ticket changes automatically (no confirmation)</span>
+        </label>
+        <p id="status" class="status"></p>
+        <button type="submit" data-i18n="options.save">Save and grant permissions</button>
+      </form>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

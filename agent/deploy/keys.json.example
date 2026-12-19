@@ -1,0 +1,9 @@
+{
+  "keys": [
+    {
+      "id": "staff-shared",
+      "label": "Shared staff token",
+      "secret": "replace-with-a-long-random-string"
+    }
+  ]
+}

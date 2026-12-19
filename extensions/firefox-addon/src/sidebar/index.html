@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>osTicket Assistant</title>
+    <link rel="stylesheet" href="sidebar.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div>
+        <div id="status" class="pill disconnected">Disconnected</div>
+      </div>
+      <div class="top-links">
+        <label class="lang-switch">
+          <span class="visually-hidden" data-i18n="lang.label">Language</span>
+          <select id="ui-lang" data-i18n-aria="lang.label"></select>
+        </label>
+        <button type="button" id="clear-chat" class="linkish" data-i18n="sidebar.clearChat">Clear chat</button>
+        <a href="options.html" target="_blank" rel="noreferrer" data-i18n="sidebar.settings">Settings</a>
+        <button type="button" id="reload-sidebar" class="icon-btn" data-i18n-title="sidebar.reload" data-i18n-aria="sidebar.reload" title="Reload" aria-label="Reload">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path fill="currentColor" d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7l.7.7V2.5h-2.5l.8.8A6.5 6.5 0 1 0 14.5 8h-1z"/>
+          </svg>
+        </button>
+        <button type="button" id="close-sidebar" class="icon-btn" data-i18n-title="sidebar.close" data-i18n-aria="sidebar.close" title="Close" aria-label="Close">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path fill="currentColor" d="M4.2 3.5 8 7.3l3.8-3.8.7.7L8.7 8l3.8 3.8-.7.7L8 8.7l-3.8 3.8-.7-.7L7.3 8 3.5 4.2z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+    <button type="button" id="ticket-badge" class="ticket-badge hidden">
+      <span id="ticket-number"></span>
+      <span id="ticket-status"></span>
+      <span id="ticket-subject"></span>
+    </button>
+    <div id="model-pick" class="model-pick hidden">
+      <label>
+        <span data-i18n="sidebar.model">Model</span>
+        <select id="model-family"></select>
+      </label>
+      <label>
+        <span data-i18n="sidebar.effort">Effort</span>
+        <select id="model-effort"></select>
+      </label>
+    </div>
+    <div id="chat-presence" class="chat-presence hidden"></div>
+    <div id="ticket-files" class="ticket-files hidden"></div>
+    <nav id="actions" class="actions"></nav>
+    <form id="action-editor" class="action-editor hidden">
+      <h2 data-i18n="sidebar.newAction">New quick command</h2>
+      <label for="action-label" data-i18n="sidebar.actionName">Name</label>
+      <input id="action-label" type="text" maxlength="60" data-i18n-placeholder="sidebar.actionNamePh" placeholder="e.g. Check priority" autocomplete="off" />
+      <label for="action-prompt" data-i18n="sidebar.actionPrompt">Command</label>
+      <textarea id="action-prompt" rows="4" maxlength="4000" data-i18n-placeholder="sidebar.actionPromptPh" placeholder="What the agent should do…"></textarea>
+      <label class="check">
+        <input id="action-tab-context" type="checkbox" checked />
+        <span data-i18n="sidebar.tabContext">Include current tab context</span>
+      </label>
+      <div class="confirm-row">
+        <button type="submit" id="action-save" data-i18n="sidebar.save">Save</button>
+        <button type="button" id="action-cancel" class="secondary" data-i18n="sidebar.cancel">Cancel</button>
+      </div>
+    </form>
+    <div id="confirm" class="confirm hidden">
+      <h2 id="confirm-title" data-i18n="sidebar.confirm">Confirm</h2>
+      <p id="confirm-summary"></p>
+      <div class="confirm-row">
+        <button type="button" id="confirm-yes" data-i18n="sidebar.allow">Allow</button>
+        <button type="button" id="confirm-no" class="secondary" data-i18n="sidebar.cancel">Cancel</button>
+      </div>
+    </div>
+    <main id="log" class="log"></main>
+    <footer class="composer">
+      <textarea id="input" rows="3" data-i18n-placeholder="sidebar.inputPh" placeholder="Question about the current ticket…"></textarea>
+      <div class="composer-row">
+        <button type="button" id="send" data-i18n="sidebar.send">Send</button>
+        <button type="button" id="stop" class="secondary" data-i18n="sidebar.stop">Stop</button>
+      </div>
+    </footer>
+    <script src="sidebar.js"></script>
+  </body>
+</html>
